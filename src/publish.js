@@ -4,8 +4,8 @@ import cronstrue from 'cronstrue';
 
 import CollectionApi from './collection-api/index.js';
 import publishDataGouv, { getPublicationState as getDataGouvPublicationState, loadConfiguration as loadDataGouvConfiguration } from './datagouv/index.js';
-import publishGitHub, { getPublicationState as getGitHubPublicationState } from './github/index.js';
-import publishGitLab, { getPublicationState as getGitLabPublicationState } from './gitlab/index.js';
+import publishGitHub, { getPublicationState as getGitHubPublicationState, loadConfiguration as loadGitHubConfiguration } from './github/index.js';
+import publishGitLab, { getPublicationState as getGitLabPublicationState, loadConfiguration as loadGitLabConfiguration } from './gitlab/index.js';
 import logger from './logger.js';
 
 import Publisher from './index.js';
@@ -56,8 +56,10 @@ export function createPlatforms(environment = process.env) { // Checked at start
 
   // If both GitHub and GitLab tokens are defined, GitHub takes precedence
   if (environment.OTA_DATASET_PUBLISHER_GITHUB_TOKEN) {
+    loadGitHubConfiguration();
     platforms.push({ name: 'GitHub', getPublicationState: getGitHubPublicationState, publish: publishGitHub });
   } else if (environment.OTA_DATASET_PUBLISHER_GITLAB_TOKEN) {
+    loadGitLabConfiguration();
     platforms.push({ name: 'GitLab', getPublicationState: getGitLabPublicationState, publish: publishGitLab });
   }
 

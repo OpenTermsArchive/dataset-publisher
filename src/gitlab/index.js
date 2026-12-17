@@ -11,11 +11,28 @@ import fetch, { TRANSFER_TIMEOUT } from '../fetch.js';
 import logger from '../logger.js';
 import { PUBLISHED, UNPUBLISHED } from '../publicationStates.js';
 import * as releaseNotes from '../releaseNotes.js';
+import * as versionsRepository from '../versionsRepository.js';
 
 dotenv.config({ quiet: true });
 
+const API_URL_CONFIG_KEY = '@opentermsarchive/dataset-publisher.gitlab.apiBaseURL';
+
+export function loadConfiguration() {
+  const apiBaseURL = config.has(API_URL_CONFIG_KEY) && config.get(API_URL_CONFIG_KEY);
+
+  if (!apiBaseURL) {
+    throw new Error('"gitlab.apiBaseURL" is required in config at @opentermsarchive/dataset-publisher');
+  }
+
+  if (!URL.canParse(apiBaseURL)) {
+    throw new Error(`"gitlab.apiBaseURL" must be a URL, such as https://gitlab.com/api/v4, in config at @opentermsarchive/dataset-publisher; it is "${apiBaseURL}"`);
+  }
+
+  return { apiBaseURL, versionsRepository: versionsRepository.load() };
+}
+
 export async function getPublicationState(dataset) {
-  const gitlabAPIUrl = config.get('@opentermsarchive/dataset-publisher.gitlab.apiBaseURL');
+  const { apiBaseURL: gitlabAPIUrl } = loadConfiguration();
   const projectId = await getProjectId(gitlabAPIUrl);
   const tagName = path.basename(dataset.filename, path.extname(dataset.filename));
   const release = await findRelease(gitlabAPIUrl, projectId, tagName);
@@ -27,7 +44,7 @@ export default async function publish({
   archivePath,
   dataset,
 }) {
-  const gitlabAPIUrl = config.get('@opentermsarchive/dataset-publisher.gitlab.apiBaseURL');
+  const { apiBaseURL: gitlabAPIUrl, versionsRepository: { url: versionsRepositoryURL } } = loadConfiguration();
   const projectId = await getProjectId(gitlabAPIUrl);
 
   const archiveFilename = path.basename(archivePath);
@@ -76,7 +93,7 @@ export default async function publish({
   logger.debug(`package file id: ${packageFileId}`);
 
   // use the package id to build the download url for the release
-  const publishedPackageUrl = `${config.get('@opentermsarchive/dataset-publisher.versionsRepositoryURL')}/-/package_files/${packageFileId}/download`;
+  const publishedPackageUrl = `${versionsRepositoryURL}/-/package_files/${packageFileId}/download`;
 
   // Link the package to the release
   const formData = new FormData();
@@ -100,10 +117,7 @@ export default async function publish({
 }
 
 async function getProjectId(gitlabAPIUrl) {
-  const [ owner, repo ] = new URL(config.get('@opentermsarchive/dataset-publisher.versionsRepositoryURL'))
-    .pathname
-    .split('/')
-    .filter(Boolean);
+  const { owner, repo } = versionsRepository.load();
   const { id } = await request(`${gitlabAPIUrl}/projects/${encodeURIComponent(`${owner}/${repo}`)}`, baseOptionsHttpReq(gitlabAPIUrl));
 
   if (!id) {

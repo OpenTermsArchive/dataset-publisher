@@ -1,13 +1,13 @@
 import fsApi from 'fs';
 import path from 'path';
 
-import config from 'config';
 import { Octokit } from 'octokit'; // eslint-disable-line import/no-unresolved
 
 import { REQUEST_TIMEOUT, TRANSFER_TIMEOUT } from '../fetch.js';
 import logger from '../logger.js';
 import { CONFLICTING, PUBLISHED, UNPUBLISHED } from '../publicationStates.js';
 import * as releaseNotes from '../releaseNotes.js';
+import * as versionsRepository from '../versionsRepository.js';
 
 export async function getPublicationState(dataset) {
   const { octokit, owner, repo, tagName } = context(dataset, REQUEST_TIMEOUT);
@@ -23,6 +23,10 @@ export async function getPublicationState(dataset) {
   }
 
   return PUBLISHED;
+}
+
+export function loadConfiguration() {
+  return versionsRepository.load();
 }
 
 export default async function publish({ archivePath, dataset }) {
@@ -69,7 +73,7 @@ export default async function publish({ archivePath, dataset }) {
 }
 
 function context(dataset, timeout) {
-  const [ owner, repo ] = new URL(config.get('@opentermsarchive/dataset-publisher.versionsRepositoryURL')).pathname.split('/').filter(component => component);
+  const { owner, repo } = loadConfiguration();
 
   return {
     octokit: new Octokit({ auth: process.env.OTA_DATASET_PUBLISHER_GITHUB_TOKEN, request: { signal: AbortSignal.timeout(timeout) } }), // Octokit has no timeout of its own; the signal bounds all the requests of this client together

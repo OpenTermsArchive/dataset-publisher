@@ -55,6 +55,34 @@ describe('Publish command', () => {
         });
       });
     });
+
+    context('when the configuration of a platform is incomplete', () => {
+      const UNREACHABLE_COLLECTION_API = { url: 'http://127.0.0.1:9' }; // Keeps a startup that would wrongly go on from publishing anything
+
+      function start(environment, configuration) { // The configuration is frozen once read, so an incomplete one is given to a separate process
+        const { OTA_DATASET_PUBLISHER_GITHUB_TOKEN, OTA_DATASET_PUBLISHER_GITLAB_TOKEN, OTA_DATASET_PUBLISHER_DATAGOUV_API_KEY, ...inherited } = process.env; // eslint-disable-line no-unused-vars
+
+        return execFileAsync(process.execPath, [COMMAND_PATH], { env: { ...inherited, ...environment, NODE_ENV: 'test', NODE_CONFIG: JSON.stringify({ '@opentermsarchive/dataset-publisher': { collectionApi: UNREACHABLE_COLLECTION_API, ...configuration } }) } });
+      }
+
+      it('refuses to start for GitHub without the versions repository URL', async function () {
+        this.timeout(10000);
+
+        await expect(start({ OTA_DATASET_PUBLISHER_GITHUB_TOKEN: 'token' }, { versionsRepositoryURL: null })).to.be.rejected.and.eventually.have.property('stderr').that.includes('"versionsRepositoryURL" is required');
+      });
+
+      it('refuses to start for GitHub with a versions repository URL that names no repository', async function () {
+        this.timeout(10000);
+
+        await expect(start({ OTA_DATASET_PUBLISHER_GITHUB_TOKEN: 'token' }, { versionsRepositoryURL: 'https://github.com/OpenTermsArchive' })).to.be.rejected.and.eventually.have.property('stderr').that.includes('"versionsRepositoryURL" must be the URL of a repository');
+      });
+
+      it('refuses to start for GitLab without the API URL', async function () {
+        this.timeout(10000);
+
+        await expect(start({ OTA_DATASET_PUBLISHER_GITLAB_TOKEN: 'token' }, { gitlab: { apiBaseURL: null } })).to.be.rejected.and.eventually.have.property('stderr').that.includes('"gitlab.apiBaseURL" is required');
+      });
+    });
   });
 
   describe('#publish', () => {
