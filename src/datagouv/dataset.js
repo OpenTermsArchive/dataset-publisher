@@ -4,9 +4,7 @@ import path from 'path';
 import FormData from 'form-data';
 import nodeFetch from 'node-fetch';
 
-import { createModuleLogger } from '../../logger/index.js';
-
-const logger = createModuleLogger('datagouv');
+import logger from '../logger.js';
 
 const DEFAULT_RESOURCE_DESCRIPTION = 'See README.md inside the archive for dataset structure and usage information.';
 
