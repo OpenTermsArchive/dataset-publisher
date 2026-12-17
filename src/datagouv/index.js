@@ -1,25 +1,40 @@
 import config from 'config';
 
-import * as license from '../../../../src/dataset/license.js';
-import * as readme from '../../assets/README.template.js';
-import { createModuleLogger } from '../../logger/index.js';
+import * as license from '../license.js';
+import logger from '../logger.js';
+import { PUBLISHED, UNPUBLISHED } from '../publicationStates.js';
+import * as releaseNotes from '../releaseNotes.js';
 
 import { updateDatasetMetadata, uploadResource, replaceResourceFile, updateResourceMetadata, getDataset, getOrganization, findDatasetByTitle, createDataset } from './dataset.js';
-
-const logger = createModuleLogger('datagouv');
 
 const PRODUCTION_API_BASE_URL = 'https://www.data.gouv.fr/api/1';
 const DEMO_API_BASE_URL = 'https://demo.data.gouv.fr/api/1';
 
-export default async function publish({ archivePath, stats }) {
-  const { datasetId, organizationIdOrSlug, apiBaseUrl, headers, datasetTitle, frequency } = loadConfiguration();
-  const description = readme.body(stats);
+export async function getPublicationState(metadata) {
+  const { datasetId, organizationIdOrSlug, apiBaseUrl, headers } = loadConfiguration();
+
+  const dataset = datasetId
+    ? await getDataset({ apiBaseUrl, headers, datasetId })
+    : await findDataset({ apiBaseUrl, headers, organizationIdOrSlug, datasetTitle: metadata.title });
+  const resource = dataset?.resources?.[0];
+
+  return resource?.title === metadata.filename && resource.filesize === metadata.size ? PUBLISHED : UNPUBLISHED; // The title of the resource is written last, by updateResourceMetadata, so it marks a complete publication; data.gouv.fr computes no SHA-256 to compare
+}
+
+export default async function publish({ archivePath, dataset: metadata }) {
+  if (metadata.license !== license.SPDX_ID) {
+    throw new Error(`The dataset license "${metadata.license}" has no known data.gouv.fr identifier; only "${license.SPDX_ID}" is supported`);
+  }
+
+  const { datasetId, organizationIdOrSlug, apiBaseUrl, headers, frequency } = loadConfiguration();
+  const datasetTitle = metadata.title;
+  const description = releaseNotes.body(metadata);
 
   const dataset = datasetId
     ? await getDataset({ apiBaseUrl, headers, datasetId })
     : await ensureDatasetExists({ apiBaseUrl, headers, organizationIdOrSlug, datasetTitle, description, frequency });
 
-  await updateDatasetMetadata({ apiBaseUrl, headers, datasetId: dataset.id, title: datasetTitle, description, license: license.DATAGOUV_ID, stats, frequency });
+  await updateDatasetMetadata({ apiBaseUrl, headers, datasetId: dataset.id, title: datasetTitle, description, license: license.DATAGOUV_ID, stats: metadata, frequency });
 
   const { resourceId, fileName } = await handleResourceUpload({ apiBaseUrl, headers, datasetId: dataset.id, dataset, archivePath });
 
@@ -30,33 +45,27 @@ export default async function publish({ archivePath, stats }) {
   return dataset.page;
 }
 
-function loadConfiguration() {
-  const apiKey = process.env.OTA_ENGINE_DATAGOUV_API_KEY;
+export function loadConfiguration() {
+  const apiKey = process.env.OTA_DATASET_PUBLISHER_DATAGOUV_API_KEY;
 
   if (!apiKey) {
-    throw new Error('OTA_ENGINE_DATAGOUV_API_KEY environment variable is required for data.gouv.fr publishing');
+    throw new Error('OTA_DATASET_PUBLISHER_DATAGOUV_API_KEY environment variable is required for data.gouv.fr publishing');
   }
 
-  const datasetId = config.has('@opentermsarchive/engine.dataset.datagouv.datasetId') && config.get('@opentermsarchive/engine.dataset.datagouv.datasetId');
-  const organizationIdOrSlug = config.has('@opentermsarchive/engine.dataset.datagouv.organizationIdOrSlug') && config.get('@opentermsarchive/engine.dataset.datagouv.organizationIdOrSlug');
+  const datasetId = config.has('@opentermsarchive/dataset-publisher.datagouv.datasetId') && config.get('@opentermsarchive/dataset-publisher.datagouv.datasetId');
+  const organizationIdOrSlug = config.has('@opentermsarchive/dataset-publisher.datagouv.organizationIdOrSlug') && config.get('@opentermsarchive/dataset-publisher.datagouv.organizationIdOrSlug');
 
   if (!datasetId && !organizationIdOrSlug) {
-    throw new Error('Either "datasetId" or "organizationIdOrSlug" is required in config at @opentermsarchive/engine.dataset.datagouv');
+    throw new Error('Either "datasetId" or "organizationIdOrSlug" is required in config at @opentermsarchive/dataset-publisher.datagouv');
   }
 
-  const datasetTitle = config.get('@opentermsarchive/engine.dataset.title');
-
-  if (!datasetTitle) {
-    throw new Error('"title" is required in config at @opentermsarchive/engine.dataset');
-  }
-
-  const frequency = config.has('@opentermsarchive/engine.dataset.datagouv.frequency') && config.get('@opentermsarchive/engine.dataset.datagouv.frequency');
+  const frequency = config.has('@opentermsarchive/dataset-publisher.datagouv.frequency') && config.get('@opentermsarchive/dataset-publisher.datagouv.frequency');
 
   if (!frequency) {
-    throw new Error('"frequency" is required in config at @opentermsarchive/engine.dataset.datagouv');
+    throw new Error('"frequency" is required in config at @opentermsarchive/dataset-publisher.datagouv');
   }
 
-  const useDemo = config.has('@opentermsarchive/engine.dataset.datagouv.useDemo') && config.get('@opentermsarchive/engine.dataset.datagouv.useDemo');
+  const useDemo = config.has('@opentermsarchive/dataset-publisher.datagouv.useDemo') && config.get('@opentermsarchive/dataset-publisher.datagouv.useDemo');
   const apiBaseUrl = useDemo ? DEMO_API_BASE_URL : PRODUCTION_API_BASE_URL;
 
   if (useDemo) {
@@ -65,7 +74,13 @@ function loadConfiguration() {
 
   const headers = { 'X-API-KEY': apiKey };
 
-  return { datasetId, organizationIdOrSlug, apiBaseUrl, headers, datasetTitle, frequency };
+  return { datasetId, organizationIdOrSlug, apiBaseUrl, headers, frequency };
+}
+
+async function findDataset({ apiBaseUrl, headers, organizationIdOrSlug, datasetTitle }) {
+  const organization = await getOrganization({ apiBaseUrl, headers, organizationIdOrSlug });
+
+  return findDatasetByTitle({ apiBaseUrl, headers, organizationId: organization.id, title: datasetTitle });
 }
 
 async function ensureDatasetExists({ apiBaseUrl, headers, organizationIdOrSlug, datasetTitle, description, frequency }) {
