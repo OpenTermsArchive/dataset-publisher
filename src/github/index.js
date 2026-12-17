@@ -4,12 +4,13 @@ import path from 'path';
 import config from 'config';
 import { Octokit } from 'octokit'; // eslint-disable-line import/no-unresolved
 
+import { REQUEST_TIMEOUT, TRANSFER_TIMEOUT } from '../fetch.js';
 import logger from '../logger.js';
 import { CONFLICTING, PUBLISHED, UNPUBLISHED } from '../publicationStates.js';
 import * as releaseNotes from '../releaseNotes.js';
 
 export async function getPublicationState(dataset) {
-  const { octokit, owner, repo, tagName } = context(dataset);
+  const { octokit, owner, repo, tagName } = context(dataset, REQUEST_TIMEOUT);
   const release = await findRelease(octokit, { owner, repo, tagName });
   const asset = release?.assets.find(({ name }) => name === dataset.filename);
 
@@ -25,7 +26,7 @@ export async function getPublicationState(dataset) {
 }
 
 export default async function publish({ archivePath, dataset }) {
-  const { octokit, owner, repo, tagName } = context(dataset);
+  const { octokit, owner, repo, tagName } = context(dataset, TRANSFER_TIMEOUT);
 
   let release = await findRelease(octokit, { owner, repo, tagName });
 
@@ -67,11 +68,11 @@ export default async function publish({ archivePath, dataset }) {
   return release.html_url;
 }
 
-function context(dataset) {
+function context(dataset, timeout) {
   const [ owner, repo ] = new URL(config.get('@opentermsarchive/dataset-publisher.versionsRepositoryURL')).pathname.split('/').filter(component => component);
 
   return {
-    octokit: new Octokit({ auth: process.env.OTA_DATASET_PUBLISHER_GITHUB_TOKEN }),
+    octokit: new Octokit({ auth: process.env.OTA_DATASET_PUBLISHER_GITHUB_TOKEN, request: { signal: AbortSignal.timeout(timeout) } }), // Octokit has no timeout of its own; the signal bounds all the requests of this client together
     owner,
     repo,
     tagName: path.basename(dataset.filename, path.extname(dataset.filename)), // use archive filename as Git tag

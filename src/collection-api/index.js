@@ -2,7 +2,7 @@ import { createHash } from 'crypto';
 import fs from 'fs';
 import { pipeline } from 'stream/promises';
 
-import nodeFetch from 'node-fetch';
+import fetch, { TRANSFER_TIMEOUT } from '../fetch.js';
 
 export const MINIMUM_ENGINE_VERSION = '16.0.0'; // The first engine version whose Collection API serves the dataset
 
@@ -13,7 +13,7 @@ export default class CollectionApi {
 
   async getLatestDataset() { // Resolves to null until a first dataset is generated, as well as on older engines, which answer the same 404 to this unknown route
     const url = `${this.baseURL}/dataset/latest`;
-    const response = await nodeFetch(url);
+    const response = await fetch(url);
 
     if (response.status === 404) {
       return null;
@@ -34,7 +34,7 @@ export default class CollectionApi {
   }
 
   async downloadDataset(dataset, destinationPath) { // eslint-disable-line class-methods-use-this -- The archive is checked against its metadata, as a new dataset may replace it between the metadata lookup and the end of the download
-    const response = await nodeFetch(dataset.downloadURL);
+    const response = await fetch(dataset.downloadURL, { timeout: TRANSFER_TIMEOUT });
 
     if (!response.ok) {
       throw new Error(`The Collection API responded with status ${response.status} to GET ${dataset.downloadURL}`);

@@ -6,8 +6,8 @@ import dotenv from 'dotenv';
 import FormData from 'form-data';
 import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
-import nodeFetch from 'node-fetch';
 
+import fetch, { TRANSFER_TIMEOUT } from '../fetch.js';
 import logger from '../logger.js';
 import { PUBLISHED, UNPUBLISHED } from '../publicationStates.js';
 import * as releaseNotes from '../releaseNotes.js';
@@ -54,6 +54,7 @@ export default async function publish({
   // Upload the package
   options = baseOptionsHttpReq(gitlabAPIUrl);
   options.method = 'PUT';
+  options.timeout = TRANSFER_TIMEOUT;
   options.body = fsApi.createReadStream(archivePath);
 
   // restrict characters to the ones allowed by GitLab APIs
@@ -86,6 +87,7 @@ export default async function publish({
 
   options = baseOptionsHttpReq(gitlabAPIUrl);
   options.method = 'POST';
+  options.timeout = TRANSFER_TIMEOUT; // The archive is sent along with the link
   options.headers = {
     ...formData.getHeaders(),
     ...options.headers,
@@ -112,7 +114,7 @@ async function getProjectId(gitlabAPIUrl) {
 }
 
 async function request(url, options) { // node-fetch resolves on error statuses, which would otherwise be read as successful publications
-  const response = await nodeFetch(url, options);
+  const response = await fetch(url, options);
 
   if (!response.ok) {
     throw new Error(`GitLab API responded with status ${response.status} to ${options.method || 'GET'} ${url}: ${await response.text()}`);
@@ -122,7 +124,7 @@ async function request(url, options) { // node-fetch resolves on error statuses,
 }
 
 async function findRelease(gitlabAPIUrl, projectId, tagName) {
-  const response = await nodeFetch(`${gitlabAPIUrl}/projects/${projectId}/releases/${tagName}`, baseOptionsHttpReq(gitlabAPIUrl));
+  const response = await fetch(`${gitlabAPIUrl}/projects/${projectId}/releases/${tagName}`, baseOptionsHttpReq(gitlabAPIUrl));
 
   if (response.status === 404) {
     return null;

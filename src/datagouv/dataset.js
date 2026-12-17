@@ -2,8 +2,8 @@ import fsApi from 'fs';
 import path from 'path';
 
 import FormData from 'form-data';
-import nodeFetch from 'node-fetch';
 
+import fetch, { TRANSFER_TIMEOUT } from '../fetch.js';
 import logger from '../logger.js';
 
 const DEFAULT_RESOURCE_DESCRIPTION = 'See README.md inside the archive for dataset structure and usage information.';
@@ -21,7 +21,7 @@ const routes = {
 export async function getOrganization({ apiBaseUrl, headers, organizationIdOrSlug }) {
   logger.info(`Fetching organization: ${organizationIdOrSlug}…`);
 
-  const orgResponse = await nodeFetch(routes.organization(apiBaseUrl, organizationIdOrSlug), { headers });
+  const orgResponse = await fetch(routes.organization(apiBaseUrl, organizationIdOrSlug), { headers });
 
   if (!orgResponse.ok) {
     const errorText = await orgResponse.text();
@@ -37,7 +37,7 @@ export async function getOrganization({ apiBaseUrl, headers, organizationIdOrSlu
 }
 
 export async function getDataset({ apiBaseUrl, headers, datasetId }) {
-  const datasetResponse = await nodeFetch(routes.dataset(apiBaseUrl, datasetId), { headers });
+  const datasetResponse = await fetch(routes.dataset(apiBaseUrl, datasetId), { headers });
 
   if (!datasetResponse.ok) {
     const errorText = await datasetResponse.text();
@@ -55,7 +55,7 @@ export async function getDataset({ apiBaseUrl, headers, datasetId }) {
 export async function findDatasetByTitle({ apiBaseUrl, headers, organizationId, title }) {
   logger.info(`Searching for dataset with title "${title}" in organization…`);
 
-  const searchResponse = await nodeFetch(routes.organizationDatasets(apiBaseUrl, organizationId), { headers });
+  const searchResponse = await fetch(routes.organizationDatasets(apiBaseUrl, organizationId), { headers });
 
   if (!searchResponse.ok) {
     const errorText = await searchResponse.text();
@@ -81,7 +81,7 @@ export async function findDatasetByTitle({ apiBaseUrl, headers, organizationId, 
 export async function createDataset({ apiBaseUrl, headers, organizationId, title, description, license, frequency }) {
   logger.info(`Creating new dataset: ${title}…`);
 
-  const createResponse = await nodeFetch(routes.datasets(apiBaseUrl), {
+  const createResponse = await fetch(routes.datasets(apiBaseUrl), {
     method: 'POST',
     headers: {
       ...headers,
@@ -124,7 +124,7 @@ export async function updateDatasetMetadata({ apiBaseUrl, headers, datasetId, ti
     };
   }
 
-  const updateResponse = await nodeFetch(routes.dataset(apiBaseUrl, datasetId), {
+  const updateResponse = await fetch(routes.dataset(apiBaseUrl, datasetId), {
     method: 'PUT',
     headers: {
       ...headers,
@@ -149,9 +149,10 @@ export async function uploadResource({ apiBaseUrl, headers, datasetId, archivePa
 
   const { formData, fileName } = createFormDataForFile(archivePath);
 
-  const uploadResponse = await nodeFetch(routes.datasetUpload(apiBaseUrl, datasetId), {
+  const uploadResponse = await fetch(routes.datasetUpload(apiBaseUrl, datasetId), {
     method: 'POST',
     headers: { ...formData.getHeaders(), ...headers },
+    timeout: TRANSFER_TIMEOUT,
     body: formData,
   });
 
@@ -173,9 +174,10 @@ export async function replaceResourceFile({ apiBaseUrl, headers, datasetId, reso
 
   const { formData, fileName } = createFormDataForFile(archivePath);
 
-  const uploadResponse = await nodeFetch(routes.resourceUpload(apiBaseUrl, datasetId, resourceId), {
+  const uploadResponse = await fetch(routes.resourceUpload(apiBaseUrl, datasetId, resourceId), {
     method: 'POST',
     headers: { ...formData.getHeaders(), ...headers },
+    timeout: TRANSFER_TIMEOUT,
     body: formData,
   });
 
@@ -195,7 +197,7 @@ export async function replaceResourceFile({ apiBaseUrl, headers, datasetId, reso
 export async function updateResourceMetadata({ apiBaseUrl, headers, datasetId, resourceId, fileName }) {
   logger.info('Updating resource metadata…');
 
-  const resourceUpdateResponse = await nodeFetch(routes.resource(apiBaseUrl, datasetId, resourceId), {
+  const resourceUpdateResponse = await fetch(routes.resource(apiBaseUrl, datasetId, resourceId), {
     method: 'PUT',
     headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify({
