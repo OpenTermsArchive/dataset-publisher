@@ -4,29 +4,52 @@ import path from 'path';
 import config from 'config';
 import { Octokit } from 'octokit'; // eslint-disable-line import/no-unresolved
 
-import * as readme from '../../assets/README.template.js';
-import { createModuleLogger } from '../../logger/index.js';
+import logger from '../logger.js';
+import { CONFLICTING, PUBLISHED, UNPUBLISHED } from '../publicationStates.js';
+import * as releaseNotes from '../releaseNotes.js';
 
-const logger = createModuleLogger('github');
+export async function getPublicationState(dataset) {
+  const { octokit, owner, repo, tagName } = context(dataset);
+  const release = await findRelease(octokit, { owner, repo, tagName });
+  const asset = release?.assets.find(({ name }) => name === dataset.filename);
 
-export default async function publish({ archivePath, releaseDate, stats }) {
-  const octokit = new Octokit({ auth: process.env.OTA_ENGINE_GITHUB_TOKEN });
+  if (!asset || asset.state !== 'uploaded') { // An interrupted upload leaves an asset in another state, which the next publication replaces
+    return UNPUBLISHED;
+  }
 
-  const [ owner, repo ] = new URL(config.get('@opentermsarchive/engine.dataset.versionsRepositoryURL')).pathname.split('/').filter(component => component);
+  if (asset.digest && asset.digest !== `sha256:${dataset.sha256}`) { // Assets uploaded before GitHub computed digests have none, and are trusted by their name as before
+    return CONFLICTING;
+  }
 
-  const tagName = `${path.basename(archivePath, path.extname(archivePath))}`; // use archive filename as Git tag
+  return PUBLISHED;
+}
 
-  logger.info(`Creating release for ${owner}/${repo}…`);
+export default async function publish({ archivePath, dataset }) {
+  const { octokit, owner, repo, tagName } = context(dataset);
 
-  const { data: { upload_url: uploadUrl, html_url: releaseUrl } } = await octokit.rest.repos.createRelease({
-    owner,
-    repo,
-    tag_name: tagName,
-    name: readme.title({ releaseDate }),
-    body: readme.body(stats),
-  });
+  let release = await findRelease(octokit, { owner, repo, tagName });
 
-  logger.info(`Release created successfully with tag: ${tagName}`);
+  if (!release) {
+    logger.info(`Creating release for ${owner}/${repo}…`);
+
+    ({ data: release } = await octokit.rest.repos.createRelease({
+      owner,
+      repo,
+      tag_name: tagName,
+      name: releaseNotes.title(dataset),
+      body: releaseNotes.body(dataset),
+    }));
+
+    logger.info(`Release created successfully with tag: ${tagName}`);
+  }
+
+  const incompleteAsset = release.assets?.find(({ name }) => name === dataset.filename);
+
+  if (incompleteAsset) { // GitHub refuses a second asset under the same name
+    logger.info(`Deleting incomplete release asset: ${dataset.filename}`);
+    await octokit.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: incompleteAsset.id });
+  }
+
   logger.info('Uploading release asset…');
 
   await octokit.rest.repos.uploadReleaseAsset({
@@ -35,11 +58,36 @@ export default async function publish({ archivePath, releaseDate, stats }) {
       'content-type': 'application/zip',
       'content-length': fsApi.statSync(archivePath).size,
     },
-    name: path.basename(archivePath),
-    url: uploadUrl,
+    name: dataset.filename,
+    url: release.upload_url,
   });
 
-  logger.info(`Release asset uploaded successfully: ${path.basename(archivePath)}`);
+  logger.info(`Release asset uploaded successfully: ${dataset.filename}`);
 
-  return releaseUrl;
+  return release.html_url;
+}
+
+function context(dataset) {
+  const [ owner, repo ] = new URL(config.get('@opentermsarchive/dataset-publisher.versionsRepositoryURL')).pathname.split('/').filter(component => component);
+
+  return {
+    octokit: new Octokit({ auth: process.env.OTA_DATASET_PUBLISHER_GITHUB_TOKEN }),
+    owner,
+    repo,
+    tagName: path.basename(dataset.filename, path.extname(dataset.filename)), // use archive filename as Git tag
+  };
+}
+
+async function findRelease(octokit, { owner, repo, tagName }) {
+  try {
+    const { data } = await octokit.rest.repos.getReleaseByTag({ owner, repo, tag: tagName });
+
+    return data;
+  } catch (error) {
+    if (error.status === 404) {
+      return null;
+    }
+
+    throw error;
+  }
 }
