@@ -2,7 +2,6 @@ import fsApi from 'fs';
 import path from 'path';
 
 import config from 'config';
-import dotenv from 'dotenv';
 import FormData from 'form-data';
 import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
@@ -12,8 +11,6 @@ import logger from '../logger.js';
 import { PUBLISHED, UNPUBLISHED } from '../publicationStates.js';
 import * as releaseNotes from '../releaseNotes.js';
 import * as versionsRepository from '../versionsRepository.js';
-
-dotenv.config({ quiet: true });
 
 const API_URL_CONFIG_KEY = '@opentermsarchive/dataset-publisher.gitlab.apiBaseURL';
 
