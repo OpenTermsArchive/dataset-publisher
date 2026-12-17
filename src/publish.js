@@ -2,7 +2,7 @@ import config from 'config';
 import { Cron } from 'croner';
 import cronstrue from 'cronstrue';
 
-import CollectionApi from './collection-api/index.js';
+import CollectionApi, { MINIMUM_ENGINE_VERSION } from './collection-api/index.js';
 import publishDataGouv, { getPublicationState as getDataGouvPublicationState, loadConfiguration as loadDataGouvConfiguration } from './datagouv/index.js';
 import publishGitHub, { getPublicationState as getGitHubPublicationState, loadConfiguration as loadGitHubConfiguration } from './github/index.js';
 import publishGitLab, { getPublicationState as getGitLabPublicationState, loadConfiguration as loadGitLabConfiguration } from './gitlab/index.js';
@@ -20,7 +20,11 @@ export default async function publish({ schedule } = {}) {
 
   logger.info(`Datasets will be published to: ${platforms.map(({ name }) => name).join(', ')}`);
 
-  await retry(() => collectionApi.getLatestDataset(), { attempts: schedule ? STARTUP_ATTEMPTS : 1, delay: STARTUP_RETRY_DELAY });
+  const engineVersion = await retry(() => collectionApi.getEngineVersion(), { attempts: schedule ? STARTUP_ATTEMPTS : 1, delay: STARTUP_RETRY_DELAY });
+
+  if (!servesDatasets(engineVersion)) {
+    throw new Error(`The Collection API of engine ${engineVersion} does not serve datasets; version ${MINIMUM_ENGINE_VERSION} or later is required`);
+  }
 
   if (!schedule) {
     if (!await publisher.publish()) { // The failures are already logged platform by platform; rejecting makes the command exit with an error, for the script or scheduler that runs it
@@ -73,6 +77,12 @@ export function createPlatforms(environment = process.env) { // Checked at start
   }
 
   return platforms;
+}
+
+function servesDatasets(engineVersion) {
+  const major = version => Number(String(version).split('.')[0]);
+
+  return major(engineVersion) >= major(MINIMUM_ENGINE_VERSION); // The dataset routes came with a major version, so comparing it is enough
 }
 
 async function retry(operation, { attempts, delay }) {

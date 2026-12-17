@@ -103,8 +103,8 @@ describe('Publish command', () => {
 
     context('when scheduled and the Collection API does not answer yet', () => {
       beforeEach(async () => {
-        sinon.stub(CollectionApi.prototype, 'getLatestDataset').onFirstCall().rejects(new Error('connect ECONNREFUSED 127.0.0.1:3000'));
-        CollectionApi.prototype.getLatestDataset.resolves(null);
+        sinon.stub(CollectionApi.prototype, 'getEngineVersion').onFirstCall().rejects(new Error('connect ECONNREFUSED 127.0.0.1:3000'));
+        CollectionApi.prototype.getEngineVersion.resolves('17.0.2');
 
         const started = publish({ schedule: true });
 
@@ -113,7 +113,7 @@ describe('Publish command', () => {
       });
 
       it('waits for it', () => {
-        expect(CollectionApi.prototype.getLatestDataset).to.have.been.calledTwice;
+        expect(CollectionApi.prototype.getEngineVersion).to.have.been.calledTwice;
       });
 
       it('publishes right away', () => {
@@ -127,7 +127,7 @@ describe('Publish command', () => {
 
     context('when scheduled and the Collection API never answers', () => {
       it('gives up after a few attempts', async () => {
-        sinon.stub(CollectionApi.prototype, 'getLatestDataset').rejects(new Error('connect ECONNREFUSED 127.0.0.1:3000'));
+        sinon.stub(CollectionApi.prototype, 'getEngineVersion').rejects(new Error('connect ECONNREFUSED 127.0.0.1:3000'));
 
         const started = publish({ schedule: true });
         const outcome = expect(started).to.be.rejectedWith('ECONNREFUSED');
@@ -135,13 +135,29 @@ describe('Publish command', () => {
         await clock.tickAsync(STARTUP_ATTEMPTS * STARTUP_RETRY_DELAY);
         await outcome;
 
-        expect(CollectionApi.prototype.getLatestDataset).to.have.callCount(STARTUP_ATTEMPTS);
+        expect(CollectionApi.prototype.getEngineVersion).to.have.callCount(STARTUP_ATTEMPTS);
+      });
+    });
+
+    context('when the engine is too old to serve datasets', () => {
+      beforeEach(() => {
+        sinon.stub(CollectionApi.prototype, 'getEngineVersion').resolves('15.4.1');
+      });
+
+      it('refuses to start', async () => {
+        await expect(publish()).to.be.rejectedWith('engine 15.4.1 does not serve datasets');
+      });
+
+      it('does not publish anything', async () => {
+        await publish().catch(() => {});
+
+        expect(Publisher.prototype.publish).to.not.have.been.called;
       });
     });
 
     context('when not scheduled', () => {
       beforeEach(async () => {
-        sinon.stub(CollectionApi.prototype, 'getLatestDataset').resolves(null);
+        sinon.stub(CollectionApi.prototype, 'getEngineVersion').resolves('16.0.0');
         job = await publish();
       });
 
@@ -156,7 +172,7 @@ describe('Publish command', () => {
 
     context('when not scheduled and the dataset cannot be published to every platform', () => {
       beforeEach(() => {
-        sinon.stub(CollectionApi.prototype, 'getLatestDataset').resolves(null);
+        sinon.stub(CollectionApi.prototype, 'getEngineVersion').resolves('16.0.0');
         Publisher.prototype.publish.resolves(false);
       });
 

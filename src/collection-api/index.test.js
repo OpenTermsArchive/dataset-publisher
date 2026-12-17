@@ -30,6 +30,28 @@ describe('CollectionApi', () => {
 
   afterEach(nock.cleanAll);
 
+  describe('#getEngineVersion', () => {
+    context('when the Collection API answers', () => {
+      before(() => {
+        nock(BASE_URL).get('/metadata').reply(200, { id: 'sandbox', engineVersion: '17.0.2' });
+      });
+
+      it('returns the version of the engine', async () => {
+        expect(await collectionApi.getEngineVersion()).to.equal('17.0.2');
+      });
+    });
+
+    context('when no Collection API answers at this URL', () => {
+      before(() => {
+        nock(BASE_URL).get('/metadata').reply(404);
+      });
+
+      it('rejects with the URL to check', async () => {
+        await expect(collectionApi.getEngineVersion()).to.be.rejectedWith(`status 404 to GET ${BASE_URL}/metadata`);
+      });
+    });
+  });
+
   describe('#getLatestDataset', () => {
     context('when a dataset is served', () => {
       let dataset;

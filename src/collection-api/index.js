@@ -11,7 +11,18 @@ export default class CollectionApi {
     this.baseURL = baseURL.replace(/\/+$/, '');
   }
 
-  async getLatestDataset() { // Resolves to null until a first dataset is generated, as well as on older engines, which answer the same 404 to this unknown route
+  async getEngineVersion() { // Tells a Collection API that serves no dataset yet from a wrong URL or an older engine, which all answer 404 to the dataset route
+    const url = `${this.baseURL}/metadata`;
+    const response = await fetch(url);
+
+    if (!response.ok) {
+      throw new Error(`The Collection API responded with status ${response.status} to GET ${url}; check the "collectionApi.url" entry of the configuration`);
+    }
+
+    return (await response.json()).engineVersion;
+  }
+
+  async getLatestDataset() { // Resolves to null until a first dataset is generated
     const url = `${this.baseURL}/dataset/latest`;
     const response = await fetch(url);
 
