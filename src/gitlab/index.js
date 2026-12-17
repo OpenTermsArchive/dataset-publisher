@@ -33,124 +33,92 @@ export default async function publish({
   const archiveFilename = path.basename(archivePath);
   const tagName = path.basename(archiveFilename, path.extname(archiveFilename)); // use archive filename as Git tag
 
-  try {
-    let options;
+  let options;
 
-    if (!await findRelease(gitlabAPIUrl, projectId, tagName)) { // A release left without its archive by an interrupted publication is completed rather than created again
-      options = baseOptionsHttpReq(gitlabAPIUrl);
-
-      options.method = 'POST';
-      options.body = {
-        ref: 'main',
-        tag_name: tagName,
-        name: releaseNotes.title(dataset),
-        description: releaseNotes.body(dataset),
-      };
-      options.headers = {
-        'Content-Type': 'application/json',
-        ...options.headers,
-      };
-
-      options.body = JSON.stringify(options.body);
-
-      const releaseResponse = await nodeFetch(
-        `${gitlabAPIUrl}/projects/${projectId}/releases`,
-        options,
-      );
-      const releaseRes = await releaseResponse.json();
-
-      const releaseId = releaseRes.commit.id;
-
-      logger.info(`Created release with releaseId: ${releaseId}`);
-    }
-
-    // Upload the package
-    options = baseOptionsHttpReq(gitlabAPIUrl);
-    options.method = 'PUT';
-    options.body = fsApi.createReadStream(archivePath);
-
-    // restrict characters to the ones allowed by GitLab APIs
-    const packageName = dataset.title.replace(/[^a-zA-Z0-9.\-_]/g, '-');
-    const packageVersion = tagName.replace(/[^a-zA-Z0-9.\-_]/g, '-');
-    const packageFileName = archiveFilename.replace(/[^a-zA-Z0-9.\-_]/g, '-');
-
-    logger.debug(`packageName: ${packageName}, packageVersion: ${packageVersion} packageFileName: ${packageFileName}`);
-
-    const packageResponse = await nodeFetch(
-      `${gitlabAPIUrl}/projects/${projectId}/packages/generic/${packageName}/${packageVersion}/${packageFileName}?status=default&select=package_file`,
-      options,
-    );
-    const packageRes = await packageResponse.json();
-
-    const packageFilesId = packageRes.id;
-
-    logger.debug(`package file id: ${packageFilesId}`);
-
-    // use the package id to build the download url for the release
-    const publishedPackageUrl = `${config.get('@opentermsarchive/dataset-publisher.versionsRepositoryURL')}/-/package_files/${packageFilesId}/download`;
-
-    // Create the release and link the package
-    const formData = new FormData();
-
-    formData.append('name', archiveFilename);
-    formData.append('url', publishedPackageUrl);
-    formData.append('file', fsApi.createReadStream(archivePath), { filename: archiveFilename });
-
+  if (!await findRelease(gitlabAPIUrl, projectId, tagName)) { // A release left without its archive by an interrupted publication is completed rather than created again
     options = baseOptionsHttpReq(gitlabAPIUrl);
     options.method = 'POST';
-    options.headers = {
-      ...formData.getHeaders(),
-      ...options.headers,
-    };
-    options.body = formData;
+    options.headers = { 'Content-Type': 'application/json', ...options.headers };
+    options.body = JSON.stringify({
+      ref: 'main',
+      tag_name: tagName,
+      name: releaseNotes.title(dataset),
+      description: releaseNotes.body(dataset),
+    });
 
-    const uploadResponse = await nodeFetch(
-      `${gitlabAPIUrl}/projects/${projectId}/releases/${tagName}/assets/links`,
-      options,
-    );
-    const uploadRes = await uploadResponse.json();
-    const releaseUrl = uploadRes.direct_asset_url;
+    await request(`${gitlabAPIUrl}/projects/${projectId}/releases`, options);
 
-    return releaseUrl;
-  } catch (error) {
-    logger.error('Failed to create release or upload ZIP file:', error);
-    throw error;
+    logger.info(`Created release with tag: ${tagName}`);
   }
+
+  // Upload the package
+  options = baseOptionsHttpReq(gitlabAPIUrl);
+  options.method = 'PUT';
+  options.body = fsApi.createReadStream(archivePath);
+
+  // restrict characters to the ones allowed by GitLab APIs
+  const packageName = dataset.title.replace(/[^a-zA-Z0-9.\-_]/g, '-');
+  const packageVersion = tagName.replace(/[^a-zA-Z0-9.\-_]/g, '-');
+  const packageFileName = archiveFilename.replace(/[^a-zA-Z0-9.\-_]/g, '-');
+
+  logger.debug(`packageName: ${packageName}, packageVersion: ${packageVersion} packageFileName: ${packageFileName}`);
+
+  const { id: packageFileId } = await request(
+    `${gitlabAPIUrl}/projects/${projectId}/packages/generic/${packageName}/${packageVersion}/${packageFileName}?status=default&select=package_file`,
+    options,
+  );
+
+  if (!packageFileId) { // The release would otherwise link a download URL that leads nowhere, and be considered published
+    throw new Error(`GitLab API returned no package file identifier for ${packageFileName}`);
+  }
+
+  logger.debug(`package file id: ${packageFileId}`);
+
+  // use the package id to build the download url for the release
+  const publishedPackageUrl = `${config.get('@opentermsarchive/dataset-publisher.versionsRepositoryURL')}/-/package_files/${packageFileId}/download`;
+
+  // Link the package to the release
+  const formData = new FormData();
+
+  formData.append('name', archiveFilename);
+  formData.append('url', publishedPackageUrl);
+  formData.append('file', fsApi.createReadStream(archivePath), { filename: archiveFilename });
+
+  options = baseOptionsHttpReq(gitlabAPIUrl);
+  options.method = 'POST';
+  options.headers = {
+    ...formData.getHeaders(),
+    ...options.headers,
+  };
+  options.body = formData;
+
+  const { direct_asset_url: releaseUrl } = await request(`${gitlabAPIUrl}/projects/${projectId}/releases/${tagName}/assets/links`, options);
+
+  return releaseUrl;
 }
 
 async function getProjectId(gitlabAPIUrl) {
-  let projectId = null;
-
   const [ owner, repo ] = new URL(config.get('@opentermsarchive/dataset-publisher.versionsRepositoryURL'))
     .pathname
     .split('/')
     .filter(Boolean);
-  const commonParams = { owner, repo };
+  const { id } = await request(`${gitlabAPIUrl}/projects/${encodeURIComponent(`${owner}/${repo}`)}`, baseOptionsHttpReq(gitlabAPIUrl));
 
-  try {
-    const repositoryPath = `${commonParams.owner}/${commonParams.repo}`;
-
-    const options = baseOptionsHttpReq(gitlabAPIUrl);
-
-    options.method = 'GET';
-    options.headers = {
-      'Content-Type': 'application/json',
-      ...options.headers,
-    };
-
-    const response = await nodeFetch(
-      `${gitlabAPIUrl}/projects/${encodeURIComponent(repositoryPath)}`,
-      options,
-    );
-    const res = await response.json();
-
-    projectId = res.id;
-  } catch (error) {
-    logger.error(`Error while obtaining projectId: ${error}`);
-    projectId = null;
+  if (!id) {
+    throw new Error(`GitLab API returned no identifier for project ${owner}/${repo}`);
   }
 
-  return projectId;
+  return id;
+}
+
+async function request(url, options) { // node-fetch resolves on error statuses, which would otherwise be read as successful publications
+  const response = await nodeFetch(url, options);
+
+  if (!response.ok) {
+    throw new Error(`GitLab API responded with status ${response.status} to ${options.method || 'GET'} ${url}: ${await response.text()}`);
+  }
+
+  return response.json();
 }
 
 async function findRelease(gitlabAPIUrl, projectId, tagName) {

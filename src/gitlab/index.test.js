@@ -48,30 +48,63 @@ describe('GitLab dataset publisher', () => {
     return release ? scope.reply(200, release) : scope.reply(404, { message: '404 Not Found' });
   }
 
+  function mockReleaseCreation(status = 201, body = { commit: { id: 'sha' } }) {
+    return nock(API_ORIGIN, AUTHENTICATED)
+      .post(`${API_PATH}/projects/${PROJECT_ID}/releases`)
+      .reply(status, body);
+  }
+
+  function mockPackageUpload(status = 201, body = { id: 42 }) {
+    return nock(API_ORIGIN, AUTHENTICATED)
+      .put(`${API_PATH}/projects/${PROJECT_ID}/packages/generic/sandbox/${TAG_NAME}/${ARCHIVE_FILENAME}`)
+      .query({ status: 'default', select: 'package_file' })
+      .reply(status, body);
+  }
+
+  function mockAssetLink(status = 201, body = { direct_asset_url: DIRECT_ASSET_URL }) {
+    return nock(API_ORIGIN, AUTHENTICATED)
+      .post(`${API_PATH}/projects/${PROJECT_ID}/releases/${TAG_NAME}/assets/links`, requestBody => requestBody.includes(`name="name"\r\n\r\n${ARCHIVE_FILENAME}\r\n`))
+      .reply(status, body);
+  }
+
   describe('#getPublicationState', () => {
-    beforeEach(mockProject);
+    context('when the project cannot be read', () => {
+      beforeEach(() => {
+        nock(API_ORIGIN, AUTHENTICATED)
+          .get(`${API_PATH}/projects/${encodeURIComponent(PROJECT_PATH)}`)
+          .reply(401, { message: '401 Unauthorized' });
+      });
 
-    context('when the release does not exist', () => {
-      beforeEach(() => mockRelease(null));
-
-      it('returns unpublished', async () => {
-        expect(await getPublicationState(DATASET)).to.equal(UNPUBLISHED);
+      it('rejects instead of reporting the dataset as unpublished', async () => {
+        await expect(getPublicationState(DATASET)).to.be.rejectedWith('401');
       });
     });
 
-    context('when the release exists without the archive', () => {
-      beforeEach(() => mockRelease(RELEASE));
+    context('when the project can be read', () => {
+      beforeEach(mockProject);
 
-      it('returns unpublished', async () => {
-        expect(await getPublicationState(DATASET)).to.equal(UNPUBLISHED);
+      context('when the release does not exist', () => {
+        beforeEach(() => mockRelease(null));
+
+        it('returns unpublished', async () => {
+          expect(await getPublicationState(DATASET)).to.equal(UNPUBLISHED);
+        });
       });
-    });
 
-    context('when the release links the archive', () => {
-      beforeEach(() => mockRelease({ ...RELEASE, assets: { links: [{ name: ARCHIVE_FILENAME, direct_asset_url: DIRECT_ASSET_URL }] } }));
+      context('when the release exists without the archive', () => {
+        beforeEach(() => mockRelease(RELEASE));
 
-      it('returns published', async () => {
-        expect(await getPublicationState(DATASET)).to.equal(PUBLISHED);
+        it('returns unpublished', async () => {
+          expect(await getPublicationState(DATASET)).to.equal(UNPUBLISHED);
+        });
+      });
+
+      context('when the release links the archive', () => {
+        beforeEach(() => mockRelease({ ...RELEASE, assets: { links: [{ name: ARCHIVE_FILENAME, direct_asset_url: DIRECT_ASSET_URL }] } }));
+
+        it('returns published', async () => {
+          expect(await getPublicationState(DATASET)).to.equal(PUBLISHED);
+        });
       });
     });
   });
@@ -88,18 +121,9 @@ describe('GitLab dataset publisher', () => {
 
       mockProject();
 
-      releaseCreationScope = nock(API_ORIGIN, AUTHENTICATED)
-        .post(`${API_PATH}/projects/${PROJECT_ID}/releases`)
-        .reply(201, { commit: { id: 'sha' } });
-
-      packageUploadScope = nock(API_ORIGIN, AUTHENTICATED)
-        .put(`${API_PATH}/projects/${PROJECT_ID}/packages/generic/sandbox/${TAG_NAME}/${ARCHIVE_FILENAME}`)
-        .query({ status: 'default', select: 'package_file' })
-        .reply(201, { id: 42 });
-
-      assetLinkScope = nock(API_ORIGIN, AUTHENTICATED)
-        .post(`${API_PATH}/projects/${PROJECT_ID}/releases/${TAG_NAME}/assets/links`, body => body.includes(`name="name"\r\n\r\n${ARCHIVE_FILENAME}\r\n`))
-        .reply(201, { direct_asset_url: DIRECT_ASSET_URL });
+      releaseCreationScope = mockReleaseCreation();
+      packageUploadScope = mockPackageUpload();
+      assetLinkScope = mockAssetLink();
     });
 
     afterEach(() => archive.remove());
@@ -139,6 +163,58 @@ describe('GitLab dataset publisher', () => {
 
       it('links the release asset under the archive file name', () => {
         expect(assetLinkScope.isDone()).to.be.true;
+      });
+    });
+  });
+
+  describe('#publish when GitLab refuses a request', () => {
+    let archive;
+
+    beforeEach(async () => {
+      archive = await writeArchive();
+      mockProject();
+      mockRelease(null);
+    });
+
+    afterEach(() => archive.remove());
+
+    context('when the release cannot be created', () => {
+      beforeEach(() => mockReleaseCreation(403, { message: '403 Forbidden' }));
+
+      it('rejects with the response status', async () => {
+        await expect(publish({ archivePath: archive.archivePath, dataset: DATASET })).to.be.rejectedWith('403');
+      });
+    });
+
+    context('when the package cannot be uploaded', () => {
+      let assetLinkScope;
+
+      beforeEach(() => {
+        mockReleaseCreation();
+        mockPackageUpload(403, { message: '403 Forbidden' });
+        assetLinkScope = mockAssetLink();
+      });
+
+      it('rejects with the response status', async () => {
+        await expect(publish({ archivePath: archive.archivePath, dataset: DATASET })).to.be.rejectedWith('403');
+      });
+
+      it('does not link a missing package to the release', async () => {
+        await publish({ archivePath: archive.archivePath, dataset: DATASET }).catch(() => {});
+
+        expect(assetLinkScope.isDone()).to.be.false;
+      });
+    });
+
+    context('when the release asset cannot be linked', () => {
+      beforeEach(() => {
+        mockReleaseCreation();
+        mockPackageUpload();
+        mockAssetLink(400, { message: 'Bad request' });
+      });
+
+      it('rejects with the response status', async () => {
+        await expect(publish({ archivePath: archive.archivePath, dataset: DATASET })).to.be.rejectedWith('400');
       });
     });
   });
