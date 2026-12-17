@@ -1,20 +1,12 @@
 import config from 'config';
 
-import * as license from '../../../src/dataset/license.js';
+import * as license from './license.js';
 
 const LOCALE = 'en-EN';
 const DATE_OPTIONS = { year: 'numeric', month: 'long', day: 'numeric' };
 
-export default function readme({ releaseDate, servicesCount, firstVersionDate, lastVersionDate }) {
-  return `# Open Terms Archive — ${title({ releaseDate })}
-
-${body({ servicesCount, firstVersionDate, lastVersionDate })}`;
-}
-
-export function title({ releaseDate }) {
+export function title({ title, releaseDate }) {
   releaseDate = releaseDate.toLocaleDateString(LOCALE, DATE_OPTIONS);
-
-  const title = config.get('@opentermsarchive/engine.dataset.title');
 
   return `${title} — ${releaseDate}`;
 }
@@ -23,7 +15,7 @@ export function body({ servicesCount, firstVersionDate, lastVersionDate }) {
   firstVersionDate = firstVersionDate.toLocaleDateString(LOCALE, DATE_OPTIONS);
   lastVersionDate = lastVersionDate.toLocaleDateString(LOCALE, DATE_OPTIONS);
 
-  const versionsRepositoryURL = config.get('@opentermsarchive/engine.dataset.versionsRepositoryURL');
+  const versionsRepositoryURL = config.get('@opentermsarchive/dataset-publisher.versionsRepositoryURL');
 
   return `This dataset consolidates the contractual documents of ${servicesCount} service providers, in all their versions that were accessible online between ${firstVersionDate} and ${lastVersionDate}.
 

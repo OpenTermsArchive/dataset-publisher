@@ -1,0 +1,9 @@
+{
+  "@opentermsarchive/dataset-publisher": {
+    "schedule": "0 * * * *",
+    "logger": {
+      "sendMailOnError": false,
+      "timestampPrefix": true
+    }
+  }
+}
