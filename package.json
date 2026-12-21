@@ -1,6 +1,6 @@
 {
   "name": "@opentermsarchive/dataset-publisher",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Publishes the datasets of an Open Terms Archive collection to GitHub, GitLab and data.gouv.fr",
   "homepage": "https://opentermsarchive.org",
   "bugs": {
