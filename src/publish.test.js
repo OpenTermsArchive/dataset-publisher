@@ -77,6 +77,12 @@ describe('Publish command', () => {
         await expect(start({ OTA_DATASET_PUBLISHER_GITHUB_TOKEN: 'token' }, { versionsRepositoryURL: 'https://github.com/OpenTermsArchive' })).to.be.rejected.and.eventually.have.property('stderr').that.includes('"versionsRepositoryURL" must be the URL of a repository');
       });
 
+      it('refuses to start for data.gouv.fr without the versions repository URL, which its description links to', async function () {
+        this.timeout(10000);
+
+        await expect(start({ OTA_DATASET_PUBLISHER_DATAGOUV_API_KEY: 'key' }, { versionsRepositoryURL: null })).to.be.rejected.and.eventually.have.property('stderr').that.includes('"versionsRepositoryURL" is required');
+      });
+
       it('refuses to start for GitLab without the API URL', async function () {
         this.timeout(10000);
 

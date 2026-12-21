@@ -4,6 +4,7 @@ import * as license from '../license.js';
 import { createPlatformLogger } from '../logger.js';
 import { PUBLISHED, UNPUBLISHED } from '../publicationStates.js';
 import * as releaseNotes from '../releaseNotes.js';
+import * as versionsRepository from '../versionsRepository.js';
 
 import { updateDatasetMetadata, uploadResource, replaceResourceFile, updateResourceMetadata, getDataset, getOrganization, findDatasetByTitle, createDataset } from './dataset.js';
 
@@ -66,6 +67,8 @@ export function loadConfiguration() {
   if (!frequency) {
     throw new Error('"frequency" is required in config at @opentermsarchive/dataset-publisher.datagouv');
   }
+
+  versionsRepository.load(); // The description of the dataset links to the versions repository
 
   const useDemo = config.has('@opentermsarchive/dataset-publisher.datagouv.useDemo') && config.get('@opentermsarchive/dataset-publisher.datagouv.useDemo');
   const apiBaseUrl = useDemo ? DEMO_API_BASE_URL : PRODUCTION_API_BASE_URL;
