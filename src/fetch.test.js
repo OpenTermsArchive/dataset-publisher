@@ -1,3 +1,7 @@
+import http from 'http';
+import { Writable } from 'stream';
+import { pipeline } from 'stream/promises';
+
 import { expect } from 'chai';
 import nock from 'nock';
 
@@ -23,6 +27,40 @@ describe('fetch', () => {
       nock(ORIGIN).put('/resource').delay(1000).reply(200, {});
 
       await expect(fetch(`${ORIGIN}/resource`, { method: 'PUT', timeout: 50 })).to.be.rejectedWith(`PUT ${ORIGIN}/resource did not complete within 0.05 seconds`);
+    });
+  });
+
+  context('when the server does not send the whole response in time', () => {
+    let server;
+    let url;
+
+    before(async () => { // nock delays the headers along with the body, so a server sends them first
+      server = http.createServer((request, response) => {
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.flushHeaders();
+        setTimeout(() => response.end('{}'), 1000);
+      });
+      await new Promise(resolve => { server.listen(0, '127.0.0.1', resolve); });
+      url = `http://127.0.0.1:${server.address().port}/resource`;
+      nock.enableNetConnect('127.0.0.1');
+    });
+
+    after(() => {
+      nock.disableNetConnect();
+      server.closeAllConnections();
+      server.close();
+    });
+
+    it('rejects with the request and the delay', async () => {
+      const response = await fetch(url, { timeout: 200 });
+
+      await expect(response.json()).to.be.rejectedWith(`GET ${url} did not complete within 0.2 seconds`);
+    });
+
+    it('rejects the reading of the body stream with the request and the delay', async () => {
+      const response = await fetch(url, { timeout: 200 });
+
+      await expect(pipeline(response.body, new Writable({ write: (chunk, encoding, callback) => callback() }))).to.be.rejectedWith(`GET ${url} did not complete within 0.2 seconds`);
     });
   });
 

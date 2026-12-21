@@ -17,7 +17,7 @@ All changes that impact users of this module are documented in this file, in the
 - Send a refusal to start by email too, when `logger.sendMailOnError` is configured, and let the error emails go out before the command exits with an error status
 - Log an error email that could not be sent as a warning, instead of crashing the publisher
 - Fail when GitLab refuses a request, instead of linking a missing package to the release and considering the dataset published
-- Give up a request left without answer, after a minute, or two hours when it carries the archive, instead of waiting for it indefinitely
+- Give up a request left without answer, after a minute, or two hours when it carries the archive, instead of waiting for it indefinitely, and name the request and the delay in the error, also when the response stops while its body is read
 
 ### Changed
 
