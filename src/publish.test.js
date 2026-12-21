@@ -207,6 +207,11 @@ describe('Publish command', () => {
       it('sends the error by mail', () => {
         expect(smtp.connections).to.be.above(0);
       });
+
+      it('logs that the email was refused, instead of crashing', () => { // The fake SMTP server turns every email down
+        expect(result.stdout).to.include('An error email could not be sent');
+        expect(result.stderr).to.be.empty;
+      });
     });
 
     [[], ['--schedule']].forEach(args => {

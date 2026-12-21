@@ -42,6 +42,7 @@ if (config.get('@opentermsarchive/dataset-publisher.logger.sendMailOnError')) {
       formatter: formatMessage, // The subject is shared by all errors, so the body names the platform that failed
       handleRejections: true,
     }));
+    logger.on('error', error => logger.warn(`An error email could not be sent: ${error.message}`)); // Without a listener, the failure of the mail transport would crash the publisher; logged as a warning, which is not sent by email
   }
 }
 
