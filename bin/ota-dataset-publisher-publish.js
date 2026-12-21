@@ -8,7 +8,8 @@ import { program } from 'commander';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const publish = (await import(pathToFileURL(path.resolve(__dirname, '../src/publish.js')))).default; // load asynchronously to ensure env.js is loaded before
+const { default: publish, IncompletePublicationError } = await import(pathToFileURL(path.resolve(__dirname, '../src/publish.js'))); // load asynchronously to ensure env.js is loaded before
+const { default: logger } = await import(pathToFileURL(path.resolve(__dirname, '../src/logger.js')));
 
 program
   .name('ota-dataset-publisher publish')
@@ -18,6 +19,11 @@ program
 try {
   await publish(program.parse(process.argv).opts());
 } catch (error) {
-  console.error(error.stack);
-  process.exit(1);
+  if (error instanceof IncompletePublicationError) {
+    logger.warn(error.message); // The failures are already reported as errors, platform by platform
+  } else {
+    logger.error(error.stack); // Through the logger, so that a refusal to start is sent by email too
+  }
+
+  process.exitCode = 1; // Rather than exiting right away, which would interrupt the sending of the error emails
 }

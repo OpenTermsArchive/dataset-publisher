@@ -13,6 +13,7 @@ All changes that impact users of this module are documented in this file, in the
 - Complete a GitHub or GitLab release left without its archive by an interrupted publication, instead of failing on the existing release
 - Retry a platform that failed at the next check without blocking the others, and report its failure as an error once per dataset, then as a warning; a Collection API that stops answering is reported the same way
 - Exit with an error status when the dataset could not be published to every platform, when the command runs without the `--schedule` option
+- Send a refusal to start by email too, when `logger.sendMailOnError` is configured, and let the error emails go out before the command exits with an error status
 - Fail when GitLab refuses a request, instead of linking a missing package to the release and considering the dataset published
 - Give up a request left without answer, after a minute, or two hours when it carries the archive, instead of waiting for it indefinitely
 

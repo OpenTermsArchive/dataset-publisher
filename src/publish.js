@@ -13,6 +13,8 @@ import Publisher from './index.js';
 export const STARTUP_ATTEMPTS = 6; // The Collection API starts alongside the publisher on a deployment, so it may not answer yet
 export const STARTUP_RETRY_DELAY = 10 * 1000;
 
+export class IncompletePublicationError extends Error {}
+
 export default async function publish({ schedule } = {}) {
   const platforms = createPlatforms();
   const collectionApi = new CollectionApi(config.get('@opentermsarchive/dataset-publisher.collectionApi.url'));
@@ -28,7 +30,7 @@ export default async function publish({ schedule } = {}) {
 
   if (!schedule) {
     if (!await publisher.publish()) { // The failures are already logged platform by platform; rejecting makes the command exit with an error, for the script or scheduler that runs it
-      throw new Error('The latest dataset could not be published to every platform');
+      throw new IncompletePublicationError('The latest dataset could not be published to every platform');
     }
 
     return;

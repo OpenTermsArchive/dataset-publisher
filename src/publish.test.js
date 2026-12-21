@@ -1,9 +1,7 @@
-import { execFile } from 'child_process';
-import { fileURLToPath } from 'url';
-import { promisify } from 'util';
-
 import { expect } from 'chai';
 import sinon from 'sinon';
+
+import { runCommand, startCollectionApi, startSmtpServer } from '../test/command.js';
 
 import CollectionApi from './collection-api/index.js';
 import logger from './logger.js';
@@ -11,8 +9,7 @@ import publish, { createPlatforms, STARTUP_ATTEMPTS, STARTUP_RETRY_DELAY } from 
 
 import Publisher from './index.js';
 
-const execFileAsync = promisify(execFile);
-const COMMAND_PATH = fileURLToPath(new URL('../bin/ota-dataset-publisher-publish.js', import.meta.url));
+const UNREACHABLE_COLLECTION_API = { url: 'http://127.0.0.1:9' }; // Keeps a startup that would wrongly go on from publishing anything
 
 describe('Publish command', () => {
   afterEach(() => sinon.restore());
@@ -45,48 +42,43 @@ describe('Publish command', () => {
         it('refuses to start', async function () {
           this.timeout(10000);
 
-          const { OTA_DATASET_PUBLISHER_GITHUB_TOKEN, OTA_DATASET_PUBLISHER_GITLAB_TOKEN, ...environment } = process.env; // eslint-disable-line no-unused-vars
+          const { code, stdout } = await runCommand({ environment: { OTA_DATASET_PUBLISHER_DATAGOUV_API_KEY: 'key' }, configuration: { collectionApi: UNREACHABLE_COLLECTION_API, datagouv: { frequency: null } } });
 
-          const startup = execFileAsync(process.execPath, [COMMAND_PATH], { // The configuration is frozen once read, so an incomplete one is given to a separate process
-            env: { ...environment, NODE_ENV: 'test', NODE_CONFIG: JSON.stringify({ '@opentermsarchive/dataset-publisher': { datagouv: { frequency: null } } }) },
-          });
-
-          await expect(startup).to.be.rejected.and.eventually.include({ code: 1 }).and.have.property('stderr').that.includes('"frequency" is required');
+          expect(code).to.equal(1);
+          expect(stdout).to.include('"frequency" is required');
         });
       });
     });
 
     context('when the configuration of a platform is incomplete', () => {
-      const UNREACHABLE_COLLECTION_API = { url: 'http://127.0.0.1:9' }; // Keeps a startup that would wrongly go on from publishing anything
+      async function start(environment, configuration) {
+        const { stdout } = await runCommand({ environment, configuration: { collectionApi: UNREACHABLE_COLLECTION_API, ...configuration } });
 
-      function start(environment, configuration) { // The configuration is frozen once read, so an incomplete one is given to a separate process
-        const { OTA_DATASET_PUBLISHER_GITHUB_TOKEN, OTA_DATASET_PUBLISHER_GITLAB_TOKEN, OTA_DATASET_PUBLISHER_DATAGOUV_API_KEY, ...inherited } = process.env; // eslint-disable-line no-unused-vars
-
-        return execFileAsync(process.execPath, [COMMAND_PATH], { env: { ...inherited, ...environment, NODE_ENV: 'test', NODE_CONFIG: JSON.stringify({ '@opentermsarchive/dataset-publisher': { collectionApi: UNREACHABLE_COLLECTION_API, ...configuration } }) } });
+        return stdout;
       }
 
       it('refuses to start for GitHub without the versions repository URL', async function () {
         this.timeout(10000);
 
-        await expect(start({ OTA_DATASET_PUBLISHER_GITHUB_TOKEN: 'token' }, { versionsRepositoryURL: null })).to.be.rejected.and.eventually.have.property('stderr').that.includes('"versionsRepositoryURL" is required');
+        expect(await start({ OTA_DATASET_PUBLISHER_GITHUB_TOKEN: 'token' }, { versionsRepositoryURL: null })).to.include('"versionsRepositoryURL" is required');
       });
 
       it('refuses to start for GitHub with a versions repository URL that names no repository', async function () {
         this.timeout(10000);
 
-        await expect(start({ OTA_DATASET_PUBLISHER_GITHUB_TOKEN: 'token' }, { versionsRepositoryURL: 'https://github.com/OpenTermsArchive' })).to.be.rejected.and.eventually.have.property('stderr').that.includes('"versionsRepositoryURL" must be the URL of a repository');
+        expect(await start({ OTA_DATASET_PUBLISHER_GITHUB_TOKEN: 'token' }, { versionsRepositoryURL: 'https://github.com/OpenTermsArchive' })).to.include('"versionsRepositoryURL" must be the URL of a repository');
       });
 
       it('refuses to start for data.gouv.fr without the versions repository URL, which its description links to', async function () {
         this.timeout(10000);
 
-        await expect(start({ OTA_DATASET_PUBLISHER_DATAGOUV_API_KEY: 'key' }, { versionsRepositoryURL: null })).to.be.rejected.and.eventually.have.property('stderr').that.includes('"versionsRepositoryURL" is required');
+        expect(await start({ OTA_DATASET_PUBLISHER_DATAGOUV_API_KEY: 'key' }, { versionsRepositoryURL: null })).to.include('"versionsRepositoryURL" is required');
       });
 
       it('refuses to start for GitLab without the API URL', async function () {
         this.timeout(10000);
 
-        await expect(start({ OTA_DATASET_PUBLISHER_GITLAB_TOKEN: 'token' }, { gitlab: { apiBaseURL: null } })).to.be.rejected.and.eventually.have.property('stderr').that.includes('"gitlab.apiBaseURL" is required');
+        expect(await start({ OTA_DATASET_PUBLISHER_GITLAB_TOKEN: 'token' }, { gitlab: { apiBaseURL: null } })).to.include('"gitlab.apiBaseURL" is required');
       });
     });
   });
@@ -184,6 +176,54 @@ describe('Publish command', () => {
 
       it('rejects, so that the command exits with an error', async () => {
         await expect(publish()).to.be.rejectedWith('could not be published to every platform');
+      });
+    });
+  });
+
+  describe('command', function () {
+    this.timeout(15000);
+
+    const MAIL_ENVIRONMENT = { OTA_DATASET_PUBLISHER_GITHUB_TOKEN: 'token', OTA_DATASET_PUBLISHER_SMTP_PASSWORD: 'password' };
+
+    let collectionApi;
+    let smtp;
+    let result;
+
+    afterEach(() => Promise.all([ collectionApi.close(), smtp.close() ]));
+
+    async function run({ engineVersion, args }) {
+      collectionApi = await startCollectionApi({ engineVersion });
+      smtp = await startSmtpServer();
+      result = await runCommand({ args, environment: MAIL_ENVIRONMENT, configuration: { collectionApi: { url: collectionApi.url }, logger: smtp.configuration } });
+    }
+
+    context('when the dataset cannot be published, without the --schedule option', () => {
+      beforeEach(() => run({ engineVersion: '16.0.0' }));
+
+      it('exits with an error', () => {
+        expect(result.code).to.equal(1);
+      });
+
+      it('sends the error by mail', () => {
+        expect(smtp.connections).to.be.above(0);
+      });
+    });
+
+    [[], ['--schedule']].forEach(args => {
+      context(`when it refuses to start${args.length ? ', with the --schedule option' : ''}`, () => {
+        beforeEach(() => run({ engineVersion: '15.4.1', args }));
+
+        it('exits with an error', () => {
+          expect(result.code).to.equal(1);
+        });
+
+        it('logs the reason', () => {
+          expect(result.stdout).to.include('engine 15.4.1 does not serve datasets');
+        });
+
+        it('sends the reason by mail', () => {
+          expect(smtp.connections).to.be.above(0);
+        });
       });
     });
   });
