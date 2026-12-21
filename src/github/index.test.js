@@ -160,5 +160,46 @@ describe('GitHub dataset publisher', () => {
         expect(uploadScope.isDone()).to.be.true;
       });
     });
+
+    context('when another publication uploaded the archive in the meantime', () => {
+      let deleteScope;
+
+      beforeEach(async () => {
+        mockRelease({ ...RELEASE, assets: [UPLOADED_ASSET] });
+        deleteScope = nock(API_URL).delete(`${REPOSITORY_PATH}/releases/assets/${UPLOADED_ASSET.id}`).reply(204);
+        result = await publish({ archivePath: archive.archivePath, dataset: DATASET });
+      });
+
+      it('keeps the archive', () => {
+        expect(deleteScope.isDone()).to.be.false;
+      });
+
+      it('does not upload the archive again', () => {
+        expect(uploadScope.isDone()).to.be.false;
+      });
+
+      it('returns the release URL', () => {
+        expect(result).to.equal(RELEASE_URL);
+      });
+    });
+
+    context('when another publication uploaded another archive under the same name in the meantime', () => {
+      let deleteScope;
+
+      beforeEach(() => {
+        mockRelease({ ...RELEASE, assets: [{ ...UPLOADED_ASSET, digest: 'sha256:0000000000000000000000000000000000000000000000000000000000000000' }] });
+        deleteScope = nock(API_URL).delete(`${REPOSITORY_PATH}/releases/assets/${UPLOADED_ASSET.id}`).reply(204);
+      });
+
+      it('rejects', async () => {
+        await expect(publish({ archivePath: archive.archivePath, dataset: DATASET })).to.be.rejectedWith('another archive');
+      });
+
+      it('keeps the archive', async () => {
+        await publish({ archivePath: archive.archivePath, dataset: DATASET }).catch(() => {});
+
+        expect(deleteScope.isDone()).to.be.false;
+      });
+    });
   });
 });

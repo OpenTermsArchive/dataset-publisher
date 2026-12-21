@@ -14,17 +14,8 @@ const logger = createPlatformLogger('GitHub');
 export async function getPublicationState(dataset) {
   const { octokit, owner, repo, tagName } = context(dataset, REQUEST_TIMEOUT);
   const release = await findRelease(octokit, { owner, repo, tagName });
-  const asset = release?.assets.find(({ name }) => name === dataset.filename);
 
-  if (!asset || asset.state !== 'uploaded') { // An interrupted upload leaves an asset in another state, which the next publication replaces
-    return UNPUBLISHED;
-  }
-
-  if (asset.digest && asset.digest !== `sha256:${dataset.sha256}`) { // Assets uploaded before GitHub computed digests have none, and are trusted by their name as before
-    return CONFLICTING;
-  }
-
-  return PUBLISHED;
+  return assetState(findAsset(release, dataset), dataset);
 }
 
 export function loadConfiguration() {
@@ -50,11 +41,22 @@ export default async function publish({ archivePath, dataset }) {
     logger.info(`Release created successfully with tag: ${tagName}`);
   }
 
-  const incompleteAsset = release.assets?.find(({ name }) => name === dataset.filename);
+  const asset = findAsset(release, dataset);
+  const state = assetState(asset, dataset);
 
-  if (incompleteAsset) { // GitHub refuses a second asset under the same name
+  if (state === PUBLISHED) { // Another publication, such as an engine still run with --publish, uploaded it since the publication state was read
+    logger.info(`Release asset ${dataset.filename} was uploaded in the meantime by another publication`);
+
+    return release.html_url;
+  }
+
+  if (state === CONFLICTING) {
+    throw new Error(`The release already holds another archive named ${dataset.filename}, uploaded in the meantime by another publication; it is left untouched`);
+  }
+
+  if (asset) { // Left incomplete by an interrupted upload; GitHub refuses a second asset under the same name
     logger.info(`Deleting incomplete release asset: ${dataset.filename}`);
-    await octokit.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: incompleteAsset.id });
+    await octokit.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: asset.id });
   }
 
   logger.info('Uploading release asset…');
@@ -83,6 +85,22 @@ function context(dataset, timeout) {
     repo,
     tagName: path.basename(dataset.filename, path.extname(dataset.filename)), // use archive filename as Git tag
   };
+}
+
+function findAsset(release, dataset) {
+  return release?.assets?.find(({ name }) => name === dataset.filename);
+}
+
+function assetState(asset, dataset) {
+  if (!asset || asset.state !== 'uploaded') { // An interrupted upload leaves an asset in another state, which the next publication replaces
+    return UNPUBLISHED;
+  }
+
+  if (asset.digest && asset.digest !== `sha256:${dataset.sha256}`) { // Assets uploaded before GitHub computed digests have none, and are trusted by their name as before
+    return CONFLICTING;
+  }
+
+  return PUBLISHED;
 }
 
 async function findRelease(octokit, { owner, repo, tagName }) {
