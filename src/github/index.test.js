@@ -2,6 +2,7 @@ import { expect } from 'chai';
 import nock from 'nock';
 
 import { DATASET, TAG_NAME, writeArchive } from '../../test/fixtures.js';
+import { captureLogs } from '../../test/logs.js';
 import { CONFLICTING, PUBLISHED, UNPUBLISHED } from '../publicationStates.js';
 
 import publish, { getPublicationState } from './index.js';
@@ -82,10 +83,12 @@ describe('GitHub dataset publisher', () => {
     this.timeout(10000); // Octokit spaces its write requests by one second to respect the secondary rate limits of GitHub
 
     let archive;
+    let logs;
     let uploadScope;
     let result;
 
     beforeEach(async () => {
+      logs = captureLogs();
       archive = await writeArchive();
       uploadScope = nock(UPLOADS_URL)
         .post(`${REPOSITORY_PATH}/releases/${RELEASE_ID}/assets`)
@@ -94,6 +97,7 @@ describe('GitHub dataset publisher', () => {
     });
 
     afterEach(() => archive.remove());
+    afterEach(() => logs.stop());
 
     context('when the release does not exist', () => {
       let createScope;
@@ -116,6 +120,11 @@ describe('GitHub dataset publisher', () => {
 
       it('returns the release URL', () => {
         expect(result).to.equal(RELEASE_URL);
+      });
+
+      it('prefixes every log line with the platform name', () => {
+        expect(logs.lines).to.not.be.empty;
+        expect(logs.lines.filter(line => !line.includes(' [GitHub] '))).to.be.empty;
       });
     });
 

@@ -1,11 +1,13 @@
 import config from 'config';
 
 import * as license from '../license.js';
-import logger from '../logger.js';
+import { createPlatformLogger } from '../logger.js';
 import { PUBLISHED, UNPUBLISHED } from '../publicationStates.js';
 import * as releaseNotes from '../releaseNotes.js';
 
 import { updateDatasetMetadata, uploadResource, replaceResourceFile, updateResourceMetadata, getDataset, getOrganization, findDatasetByTitle, createDataset } from './dataset.js';
+
+const logger = createPlatformLogger('data.gouv.fr');
 
 const PRODUCTION_API_BASE_URL = 'https://www.data.gouv.fr/api/1';
 const DEMO_API_BASE_URL = 'https://demo.data.gouv.fr/api/1';

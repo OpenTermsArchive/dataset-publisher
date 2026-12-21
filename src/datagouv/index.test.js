@@ -2,6 +2,7 @@ import { expect } from 'chai';
 import nock from 'nock';
 
 import { DATASET, writeArchive } from '../../test/fixtures.js';
+import { captureLogs } from '../../test/logs.js';
 import { PUBLISHED, UNPUBLISHED } from '../publicationStates.js';
 
 import publish, { getPublicationState } from './index.js';
@@ -61,11 +62,13 @@ describe('data.gouv.fr dataset publisher', () => {
 
   describe('#publish', () => {
     let archive;
+    let logs;
     let metadataScope;
     let resourceMetadataScope;
     let result;
 
     beforeEach(async () => {
+      logs = captureLogs();
       archive = await writeArchive();
 
       metadataScope = nock(API_URL, AUTHENTICATED)
@@ -83,6 +86,7 @@ describe('data.gouv.fr dataset publisher', () => {
     });
 
     afterEach(() => archive.remove());
+    afterEach(() => logs.stop());
 
     context('when the dataset does not exist on data.gouv.fr', () => {
       let creationScope;
@@ -113,6 +117,11 @@ describe('data.gouv.fr dataset publisher', () => {
 
       it('returns the dataset page', () => {
         expect(result).to.equal(DATASET_PAGE);
+      });
+
+      it('prefixes every log line with the platform name', () => {
+        expect(logs.lines).to.not.be.empty;
+        expect(logs.lines.filter(line => !line.includes(' [data.gouv.fr] '))).to.be.empty;
       });
     });
 

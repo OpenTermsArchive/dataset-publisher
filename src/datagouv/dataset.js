@@ -4,7 +4,9 @@ import path from 'path';
 import FormData from 'form-data';
 
 import fetch, { TRANSFER_TIMEOUT } from '../fetch.js';
-import logger from '../logger.js';
+import { createPlatformLogger } from '../logger.js';
+
+const logger = createPlatformLogger('data.gouv.fr');
 
 const DEFAULT_RESOURCE_DESCRIPTION = 'See README.md inside the archive for dataset structure and usage information.';
 

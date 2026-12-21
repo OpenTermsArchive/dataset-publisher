@@ -5,6 +5,7 @@ import { HttpsProxyAgent } from 'https-proxy-agent';
 import nock from 'nock';
 
 import { DATASET, TAG_NAME, writeArchive } from '../../test/fixtures.js';
+import { captureLogs } from '../../test/logs.js';
 import { PUBLISHED, UNPUBLISHED } from '../publicationStates.js';
 
 import publish, { baseOptionsHttpReq, getPublicationState } from './index.js';
@@ -111,12 +112,14 @@ describe('GitLab dataset publisher', () => {
 
   describe('#publish', () => {
     let archive;
+    let logs;
     let releaseCreationScope;
     let packageUploadScope;
     let assetLinkScope;
     let result;
 
     beforeEach(async () => {
+      logs = captureLogs();
       archive = await writeArchive();
 
       mockProject();
@@ -127,6 +130,7 @@ describe('GitLab dataset publisher', () => {
     });
 
     afterEach(() => archive.remove());
+    afterEach(() => logs.stop());
 
     context('when the release does not exist', () => {
       beforeEach(async () => {
@@ -148,6 +152,11 @@ describe('GitLab dataset publisher', () => {
 
       it('returns the direct asset URL', () => {
         expect(result).to.equal(DIRECT_ASSET_URL);
+      });
+
+      it('prefixes every log line with the platform name', () => {
+        expect(logs.lines).to.not.be.empty;
+        expect(logs.lines.filter(line => !line.includes(' [GitLab] '))).to.be.empty;
       });
     });
 

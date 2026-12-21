@@ -7,10 +7,12 @@ import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 
 import fetch, { TRANSFER_TIMEOUT } from '../fetch.js';
-import logger from '../logger.js';
+import { createPlatformLogger } from '../logger.js';
 import { PUBLISHED, UNPUBLISHED } from '../publicationStates.js';
 import * as releaseNotes from '../releaseNotes.js';
 import * as versionsRepository from '../versionsRepository.js';
+
+const logger = createPlatformLogger('GitLab');
 
 const API_URL_CONFIG_KEY = '@opentermsarchive/dataset-publisher.gitlab.apiBaseURL';
 

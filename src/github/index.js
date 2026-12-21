@@ -4,10 +4,12 @@ import path from 'path';
 import { Octokit } from 'octokit'; // eslint-disable-line import/no-unresolved
 
 import { REQUEST_TIMEOUT, TRANSFER_TIMEOUT } from '../fetch.js';
-import logger from '../logger.js';
+import { createPlatformLogger } from '../logger.js';
 import { CONFLICTING, PUBLISHED, UNPUBLISHED } from '../publicationStates.js';
 import * as releaseNotes from '../releaseNotes.js';
 import * as versionsRepository from '../versionsRepository.js';
+
+const logger = createPlatformLogger('GitHub');
 
 export async function getPublicationState(dataset) {
   const { octokit, owner, repo, tagName } = context(dataset, REQUEST_TIMEOUT);
