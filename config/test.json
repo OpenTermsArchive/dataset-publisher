@@ -1,0 +1,19 @@
+{
+  "@opentermsarchive/dataset-publisher": {
+    "collectionApi": {
+      "url": "http://127.0.0.1:3000/collection-api/v1"
+    },
+    "versionsRepositoryURL": "https://github.com/OpenTermsArchive/sandbox-versions",
+    "gitlab": {
+      "apiBaseURL": "https://gitlab.example.test/api/v4"
+    },
+    "datagouv": {
+      "organizationIdOrSlug": "open-terms-archive",
+      "frequency": "weekly",
+      "useDemo": true
+    },
+    "logger": {
+      "timestampPrefix": false
+    }
+  }
+}
