@@ -6,14 +6,18 @@ import 'winston-mail';
 
 const { combine, timestamp, printf, colorize } = winston.format;
 
+export function formatMessage({ message, platform }) {
+  return platform ? `[${platform}] ${message}` : message;
+}
+
 const logger = winston.createLogger({
   format: combine(
     colorize(),
     timestamp({ format: 'YYYY-MM-DDTHH:mm:ssZ' }),
-    printf(({ level, message, timestamp }) => {
+    printf(({ level, message, platform, timestamp }) => {
       const timestampPrefix = config.get('@opentermsarchive/dataset-publisher.logger.timestampPrefix') ? `${timestamp} ` : '';
 
-      return `${timestampPrefix}${level.padEnd(15)} ${message}`;
+      return `${timestampPrefix}${level.padEnd(15)} ${formatMessage({ message, platform })}`;
     }),
   ),
   transports: [new winston.transports.Console({ silent: process.env.NODE_ENV === 'test', handleRejections: true })],
@@ -35,10 +39,14 @@ if (config.get('@opentermsarchive/dataset-publisher.logger.sendMailOnError')) {
       timeout: 30 * 1000,
       level: 'error',
       subject: `[OTA] [Dataset Publisher] Error — ${os.hostname()}`,
-      formatter: ({ message }) => message,
+      formatter: formatMessage, // The subject is shared by all errors, so the body names the platform that failed
       handleRejections: true,
     }));
   }
+}
+
+export function createPlatformLogger(platform) {
+  return logger.child({ platform }); // Lines written by this logger carry the platform name, which the formats put before the message
 }
 
 export default logger;
