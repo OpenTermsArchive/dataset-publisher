@@ -11,6 +11,7 @@ All changes that impact users of this module are documented in this file, in the
 - Publish the dataset publishing, previously part of the engine, as the standalone `@opentermsarchive/dataset-publisher` package; it publishes the latest dataset served by the Collection API of an engine of version 16.0.0 or later to GitHub or GitLab releases and to data.gouv.fr, instead of being called by the engine right after generating the dataset: see [how to publish datasets](https://docs.opentermsarchive.org/collections/how-to/publish-datasets/) to install it in a collection
 - Add the `ota-dataset-publisher publish` command, publishing the latest dataset to the platforms that do not hold it yet once, or at a regular interval with the `--schedule` option
 - Complete a GitHub or GitLab release left without its archive by an interrupted publication, instead of failing on the existing release
+- Link the GitLab package file left by a publication that could not link it to the release, instead of uploading the archive again at every check
 - Keep a GitHub release archive uploaded by another publication while the dataset was downloaded, instead of deleting it to upload it again
 - Retry a platform that failed at the next check without blocking the others, and report its failure as an error once per dataset, then as a warning; a Collection API that stops answering is reported the same way
 - Exit with an error status when the dataset could not be published to every platform, when the command runs without the `--schedule` option

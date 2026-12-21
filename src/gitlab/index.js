@@ -77,24 +77,11 @@ export default async function publish({
     logger.info(`Created release with tag: ${tagName}`);
   }
 
-  // Upload the package
-  options = baseOptionsHttpReq(gitlabAPIUrl);
-  options.method = 'PUT';
-  options.timeout = TRANSFER_TIMEOUT;
-  options.body = fsApi.createReadStream(archivePath);
+  const uploadedPackageFile = (await findPackageFiles(gitlabAPIUrl, projectId, dataset)).find(({ file_sha256: sha256 }) => sha256 === dataset.sha256);
+  const packageFileId = uploadedPackageFile ? uploadedPackageFile.id : await uploadPackageFile(gitlabAPIUrl, projectId, { archivePath, dataset });
 
-  // restrict characters to the ones allowed by GitLab APIs
-  const { packageName, packageVersion, packageFileName } = packageCoordinates(dataset);
-
-  logger.debug(`packageName: ${packageName}, packageVersion: ${packageVersion} packageFileName: ${packageFileName}`);
-
-  const { id: packageFileId } = await request(
-    `${gitlabAPIUrl}/projects/${projectId}/packages/generic/${packageName}/${packageVersion}/${packageFileName}?status=default&select=package_file`,
-    options,
-  );
-
-  if (!packageFileId) { // The release would otherwise link a download URL that leads nowhere, and be considered published
-    throw new Error(`GitLab API returned no package file identifier for ${packageFileName}`);
+  if (uploadedPackageFile) { // Left by a publication that could not link it to the release, so that every retry does not add another copy of the archive to the package
+    logger.info(`Reusing the package file ${packageFileId} already uploaded for ${dataset.filename}`);
   }
 
   logger.debug(`package file id: ${packageFileId}`);
@@ -121,6 +108,29 @@ export default async function publish({
   const { direct_asset_url: releaseUrl } = await request(`${gitlabAPIUrl}/projects/${projectId}/releases/${tagName}/assets/links`, options);
 
   return releaseUrl;
+}
+
+async function uploadPackageFile(gitlabAPIUrl, projectId, { archivePath, dataset }) {
+  const options = baseOptionsHttpReq(gitlabAPIUrl);
+
+  options.method = 'PUT';
+  options.timeout = TRANSFER_TIMEOUT;
+  options.body = fsApi.createReadStream(archivePath);
+
+  const { packageName, packageVersion, packageFileName } = packageCoordinates(dataset); // restrict characters to the ones allowed by GitLab APIs
+
+  logger.debug(`packageName: ${packageName}, packageVersion: ${packageVersion} packageFileName: ${packageFileName}`);
+
+  const { id: packageFileId } = await request(
+    `${gitlabAPIUrl}/projects/${projectId}/packages/generic/${packageName}/${packageVersion}/${packageFileName}?status=default&select=package_file`,
+    options,
+  );
+
+  if (!packageFileId) { // The release would otherwise link a download URL that leads nowhere, and be considered published
+    throw new Error(`GitLab API returned no package file identifier for ${packageFileName}`);
+  }
+
+  return packageFileId;
 }
 
 function packageCoordinates(dataset) {

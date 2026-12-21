@@ -172,6 +172,7 @@ describe('GitLab dataset publisher', () => {
     context('when the release does not exist', () => {
       beforeEach(async () => {
         mockRelease(null);
+        mockPackageFiles([]);
         result = await publish({ archivePath: archive.archivePath, dataset: DATASET });
       });
 
@@ -200,6 +201,7 @@ describe('GitLab dataset publisher', () => {
     context('when the release exists without the archive', () => {
       beforeEach(async () => {
         mockRelease(RELEASE);
+        mockPackageFiles([]);
         result = await publish({ archivePath: archive.archivePath, dataset: DATASET });
       });
 
@@ -209,6 +211,28 @@ describe('GitLab dataset publisher', () => {
 
       it('links the release asset under the archive file name', () => {
         expect(assetLinkScope.isDone()).to.be.true;
+      });
+    });
+
+    context('when a previous publication uploaded the package but could not link it to the release', () => {
+      let reusedLinkScope;
+
+      beforeEach(async () => {
+        nock.removeInterceptor(assetLinkScope.interceptors[0]);
+        reusedLinkScope = nock(API_ORIGIN, AUTHENTICATED)
+          .post(`${API_PATH}/projects/${PROJECT_ID}/releases/${TAG_NAME}/assets/links`, requestBody => requestBody.includes(`/-/package_files/${PACKAGE_FILE.id}/download`))
+          .reply(201, { direct_asset_url: DIRECT_ASSET_URL });
+        mockRelease(RELEASE);
+        mockPackageFiles([{ ...PACKAGE_FILE, file_sha256: OTHER_SHA256 }, PACKAGE_FILE ]);
+        result = await publish({ archivePath: archive.archivePath, dataset: DATASET });
+      });
+
+      it('does not upload the package again', () => {
+        expect(packageUploadScope.isDone()).to.be.false;
+      });
+
+      it('links the package file already uploaded', () => {
+        expect(reusedLinkScope.isDone()).to.be.true;
       });
     });
   });
@@ -237,6 +261,7 @@ describe('GitLab dataset publisher', () => {
 
       beforeEach(() => {
         mockReleaseCreation();
+        mockPackageFiles([]);
         mockPackageUpload(403, { message: '403 Forbidden' });
         assetLinkScope = mockAssetLink();
       });
@@ -255,6 +280,7 @@ describe('GitLab dataset publisher', () => {
     context('when the release asset cannot be linked', () => {
       beforeEach(() => {
         mockReleaseCreation();
+        mockPackageFiles([]);
         mockPackageUpload();
         mockAssetLink(400, { message: 'Bad request' });
       });
