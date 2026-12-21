@@ -6,7 +6,7 @@ import nock from 'nock';
 
 import { DATASET, TAG_NAME, writeArchive } from '../../test/fixtures.js';
 import { captureLogs } from '../../test/logs.js';
-import { PUBLISHED, UNPUBLISHED } from '../publicationStates.js';
+import { CONFLICTING, PUBLISHED, UNPUBLISHED } from '../publicationStates.js';
 
 import publish, { baseOptionsHttpReq, getPublicationState } from './index.js';
 
@@ -18,6 +18,9 @@ const DIRECT_ASSET_URL = 'https://gitlab.example.test/download/42';
 const TOKEN = 'token';
 const AUTHENTICATED = { reqheaders: { authorization: `Bearer ${TOKEN}` } };
 const RELEASE = { tag_name: TAG_NAME, assets: { links: [] } };
+const PACKAGE_ID = 7;
+const PACKAGE_FILE = { id: 42, file_name: ARCHIVE_FILENAME, file_sha256: DATASET.sha256 };
+const OTHER_SHA256 = '0000000000000000000000000000000000000000000000000000000000000000';
 
 describe('GitLab dataset publisher', () => {
   let previousToken;
@@ -47,6 +50,20 @@ describe('GitLab dataset publisher', () => {
     const scope = nock(API_ORIGIN, AUTHENTICATED).get(`${API_PATH}/projects/${PROJECT_ID}/releases/${TAG_NAME}`);
 
     return release ? scope.reply(200, release) : scope.reply(404, { message: '404 Not Found' });
+  }
+
+  function mockPackageFiles(packageFiles) { // Without files, the package does not exist
+    nock(API_ORIGIN, AUTHENTICATED)
+      .get(`${API_PATH}/projects/${PROJECT_ID}/packages`)
+      .query({ package_type: 'generic', package_name: 'sandbox', package_version: TAG_NAME })
+      .reply(200, packageFiles.length ? [{ id: 99, name: 'sandbox-other', version: TAG_NAME }, { id: PACKAGE_ID, name: 'sandbox', version: TAG_NAME }] : []); // GitLab matches the package name partially
+
+    if (packageFiles.length) {
+      nock(API_ORIGIN, AUTHENTICATED)
+        .get(`${API_PATH}/projects/${PROJECT_ID}/packages/${PACKAGE_ID}/package_files`)
+        .query({ per_page: '100' })
+        .reply(200, [{ id: 41, file_name: 'other.zip', file_sha256: OTHER_SHA256 }, ...packageFiles ]);
+    }
   }
 
   function mockReleaseCreation(status = 201, body = { commit: { id: 'sha' } }) {
@@ -103,8 +120,28 @@ describe('GitLab dataset publisher', () => {
       context('when the release links the archive', () => {
         beforeEach(() => mockRelease({ ...RELEASE, assets: { links: [{ name: ARCHIVE_FILENAME, direct_asset_url: DIRECT_ASSET_URL }] } }));
 
-        it('returns published', async () => {
-          expect(await getPublicationState(DATASET)).to.equal(PUBLISHED);
+        context('and its package holds the archive', () => {
+          beforeEach(() => mockPackageFiles([PACKAGE_FILE]));
+
+          it('returns published', async () => {
+            expect(await getPublicationState(DATASET)).to.equal(PUBLISHED);
+          });
+        });
+
+        context('and its package holds only another archive under the same name, such as one generated earlier the same day', () => {
+          beforeEach(() => mockPackageFiles([{ ...PACKAGE_FILE, file_sha256: OTHER_SHA256 }]));
+
+          it('returns conflicting', async () => {
+            expect(await getPublicationState(DATASET)).to.equal(CONFLICTING);
+          });
+        });
+
+        context('and its package is not found', () => {
+          beforeEach(() => mockPackageFiles([]));
+
+          it('returns published, trusting the name of the link', async () => {
+            expect(await getPublicationState(DATASET)).to.equal(PUBLISHED);
+          });
         });
       });
     });

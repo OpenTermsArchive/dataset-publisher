@@ -8,7 +8,7 @@ import { HttpsProxyAgent } from 'https-proxy-agent';
 
 import fetch, { TRANSFER_TIMEOUT } from '../fetch.js';
 import { createPlatformLogger } from '../logger.js';
-import { PUBLISHED, UNPUBLISHED } from '../publicationStates.js';
+import { CONFLICTING, PUBLISHED, UNPUBLISHED } from '../publicationStates.js';
 import * as releaseNotes from '../releaseNotes.js';
 import * as versionsRepository from '../versionsRepository.js';
 
@@ -36,7 +36,17 @@ export async function getPublicationState(dataset) {
   const tagName = path.basename(dataset.filename, path.extname(dataset.filename));
   const release = await findRelease(gitlabAPIUrl, projectId, tagName);
 
-  return release?.assets?.links?.some(({ name }) => name === dataset.filename) ? PUBLISHED : UNPUBLISHED;
+  if (!release?.assets?.links?.some(({ name }) => name === dataset.filename)) {
+    return UNPUBLISHED;
+  }
+
+  const packageFiles = await findPackageFiles(gitlabAPIUrl, projectId, dataset);
+
+  if (packageFiles.length && !packageFiles.some(({ file_sha256: sha256 }) => sha256 === dataset.sha256)) { // A dataset generated again the same day bears the same name; a package that is not found, such as one uploaded elsewhere, is trusted by the name of the link as before
+    return CONFLICTING;
+  }
+
+  return PUBLISHED;
 }
 
 export default async function publish({
@@ -74,9 +84,7 @@ export default async function publish({
   options.body = fsApi.createReadStream(archivePath);
 
   // restrict characters to the ones allowed by GitLab APIs
-  const packageName = dataset.title.replace(/[^a-zA-Z0-9.\-_]/g, '-');
-  const packageVersion = tagName.replace(/[^a-zA-Z0-9.\-_]/g, '-');
-  const packageFileName = archiveFilename.replace(/[^a-zA-Z0-9.\-_]/g, '-');
+  const { packageName, packageVersion, packageFileName } = packageCoordinates(dataset);
 
   logger.debug(`packageName: ${packageName}, packageVersion: ${packageVersion} packageFileName: ${packageFileName}`);
 
@@ -113,6 +121,27 @@ export default async function publish({
   const { direct_asset_url: releaseUrl } = await request(`${gitlabAPIUrl}/projects/${projectId}/releases/${tagName}/assets/links`, options);
 
   return releaseUrl;
+}
+
+function packageCoordinates(dataset) {
+  const tagName = path.basename(dataset.filename, path.extname(dataset.filename));
+  const sanitize = value => value.replace(/[^a-zA-Z0-9.\-_]/g, '-');
+
+  return { packageName: sanitize(dataset.title), packageVersion: sanitize(tagName), packageFileName: sanitize(dataset.filename) };
+}
+
+async function findPackageFiles(gitlabAPIUrl, projectId, dataset) { // The files uploaded under the name of the archive, which GitLab keeps however many times it is uploaded
+  const { packageName, packageVersion, packageFileName } = packageCoordinates(dataset);
+  const packages = await request(`${gitlabAPIUrl}/projects/${projectId}/packages?package_type=generic&package_name=${encodeURIComponent(packageName)}&package_version=${encodeURIComponent(packageVersion)}`, baseOptionsHttpReq(gitlabAPIUrl));
+  const genericPackage = packages.find(({ name, version }) => name === packageName && version === packageVersion); // GitLab matches the package name partially
+
+  if (!genericPackage) {
+    return [];
+  }
+
+  const packageFiles = await request(`${gitlabAPIUrl}/projects/${projectId}/packages/${genericPackage.id}/package_files?per_page=100`, baseOptionsHttpReq(gitlabAPIUrl));
+
+  return packageFiles.filter(({ file_name: fileName }) => fileName === packageFileName);
 }
 
 async function getProjectId(gitlabAPIUrl) {
