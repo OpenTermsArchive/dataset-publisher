@@ -161,6 +161,18 @@ describe('GitHub dataset publisher', () => {
       });
     });
 
+    context('when GitHub fails to receive the archive', () => {
+      beforeEach(() => {
+        nock.cleanAll();
+        mockRelease(RELEASE);
+        nock(UPLOADS_URL).post(`${REPOSITORY_PATH}/releases/${RELEASE_ID}/assets`).query({ name: DATASET.filename }).reply(502, { message: 'Bad Gateway' });
+      });
+
+      it('rejects with the response of GitHub', async () => { // Rather than retrying with the archive stream already read, which fails with an error that hides the response
+        await expect(publish({ archivePath: archive.archivePath, dataset: DATASET })).to.be.rejectedWith('Bad Gateway');
+      });
+    });
+
     context('when another publication uploaded the archive in the meantime', () => {
       let deleteScope;
 

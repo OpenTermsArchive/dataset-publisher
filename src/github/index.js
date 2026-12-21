@@ -69,6 +69,7 @@ export default async function publish({ archivePath, dataset }) {
     },
     name: dataset.filename,
     url: release.upload_url,
+    request: { retries: 0 }, // A retry would send the archive stream already read, and fail with an error that hides the response of GitHub; the next check publishes it again
   });
 
   logger.info(`Release asset uploaded successfully: ${dataset.filename}`);
